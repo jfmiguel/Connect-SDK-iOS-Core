@@ -281,6 +281,7 @@
 
 - (void) disconnectWithError:(NSError *)error
 {
+    [self dismissPairingAlertAnimated:NO];
     [self.socket disconnectWithError:error];
 
     [_webAppSessions enumerateKeysAndObjectsUsingBlock:^(id key, WebOSWebAppSession *session, BOOL *stop) {
@@ -333,17 +334,13 @@
 }
 
 -(void)dismissPairingAlertAnimated:(BOOL)animated{
-    UIAlertController *alert = _pairingAlert;
-    if (alert.presentingViewController){
-        dispatch_on_main(^{ [alert dismissViewControllerAnimated:animated completion:nil]; });
-    }
+    [_pairingTimer invalidate];
+    _pairingTimer = nil;
+    [PairingAlertPresenter dismissAlert:_pairingAlert animated:animated];
 }
 
 -(void)dismissPinAlertView{
-    UIAlertController *alert = _pinAlertView;
-    if (alert.presentingViewController){
-        dispatch_on_main(^{ [alert dismissViewControllerAnimated:NO completion:nil]; });
-    }
+    [PairingAlertPresenter dismissAlert:_pinAlertView animated:NO];
 }
 
 #pragma mark - WebOSTVServiceSocketClientDelegate
@@ -365,8 +362,6 @@
 
 - (void) socketDidConnect:(WebOSTVServiceSocketClient *)socket
 {
-    [_pairingTimer invalidate];
-
     [self dismissPairingAlertAnimated:YES];
 
     if ([self.delegate respondsToSelector:@selector(deviceServicePairingSuccess:)])
@@ -378,11 +373,10 @@
 
 - (void) socket:(WebOSTVServiceSocketClient *)socket didFailWithError:(NSError *)error
 {
-    if (_pairingAlert.presentingViewController)
-    {
-        [self dismissPairingAlertAnimated:YES];
+    BOOL pairingPromptShown = _pairingAlert.presentingViewController != nil;
+    [self dismissPairingAlertAnimated:YES];
+    if (pairingPromptShown)
         [self disconnect];
-    }
 
     if ([self.delegate respondsToSelector:@selector(deviceService:didFailConnectWithError:)])
         dispatch_on_main(^{ [self.delegate deviceService:self didFailConnectWithError:error]; });
