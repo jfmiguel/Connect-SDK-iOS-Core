@@ -26,13 +26,14 @@
 #import "WebOSTVServiceSocketClient.h"
 #import "CTGuid.h"
 #import "CommonMacros.h"
+#import "PairingAlertPresenter.h"
 #import "NSMutableDictionary+NilSafe.h"
 #import "NSObject+FeatureNotSupported_Private.h"
 
 #define kKeyboardEnter @"\x1b ENTER \x1b"
 #define kKeyboardDelete @"\x1b DELETE \x1b"
 
-@interface WebOSTVService () <UIAlertViewDelegate, WebOSTVServiceSocketClientDelegate>
+@interface WebOSTVService () <WebOSTVServiceSocketClientDelegate>
 {
     NSArray *_permissions;
 
@@ -40,13 +41,13 @@
     NSMutableDictionary *_appToAppIdMappings;
 
     NSTimer *_pairingTimer;
-    UIAlertView *_pairingAlert;
+    UIAlertController *_pairingAlert;
 
     NSMutableArray *_keyboardQueue;
     BOOL _keyboardQueueProcessing;
 
     BOOL _mouseInit;
-    UIAlertView *_pinAlertView;
+    UIAlertController *_pinAlertView;
 }
 
 @end
@@ -305,25 +306,18 @@
     NSString *ok = [[NSBundle mainBundle] localizedStringForKey:@"Connect_SDK_Pair_OK" value:@"OK" table:@"ConnectSDK"];
     NSString *cancel = [[NSBundle mainBundle] localizedStringForKey:@"Connect_SDK_Pair_Cancel" value:@"Cancel" table:@"ConnectSDK"];
     
-    _pairingAlert = [[UIAlertView alloc] initWithTitle:title message:message delegate:self cancelButtonTitle:cancel otherButtonTitles:ok, nil];
+    __weak typeof(self) weakSelf = self;
     if(self.pairingType == DeviceServicePairingTypePinCode || self.pairingType == DeviceServicePairingTypeMixed){
-        _pairingAlert.alertViewStyle = UIAlertViewStylePlainTextInput;
-        _pairingAlert.message = [[NSBundle mainBundle] localizedStringForKey:@"Connect_SDK_Pair_Request_Pin" value:@"Please enter the pin code" table:@"ConnectSDK"];
+        message = [[NSBundle mainBundle] localizedStringForKey:@"Connect_SDK_Pair_Request_Pin" value:@"Please enter the pin code" table:@"ConnectSDK"];
+        _pairingAlert = [PairingAlertPresenter pinAlertWithTitle:title message:message cancelTitle:cancel okTitle:ok
+            onCancel:^{ [weakSelf disconnect]; }
+            onPin:^(NSString *pairingCode) { [weakSelf sendPairingKey:pairingCode success:nil failure:nil]; }];
+    } else {
+        _pairingAlert = [PairingAlertPresenter confirmationAlertWithTitle:title message:message cancelTitle:cancel okTitle:ok
+            onCancel:^{ [weakSelf disconnect]; }
+            onOK:nil];
     }
-    dispatch_on_main(^{ [_pairingAlert show]; });
-}
-
--(void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)buttonIndex
-{
-    if(alertView == _pairingAlert){
-        if (buttonIndex == 0){
-            [self disconnect];
-        }else
-            if((self.pairingType == DeviceServicePairingTypePinCode || self.pairingType == DeviceServicePairingTypeMixed) && buttonIndex == 1){
-                NSString *pairingCode = [alertView textFieldAtIndex:0].text;
-                [self sendPairingKey:pairingCode success:nil failure:nil];
-            }
-    }
+    [PairingAlertPresenter presentAlert:_pairingAlert];
 }
 
 -(void) showAlertWithTitle:(NSString *)title andMessage:(NSString *)message
@@ -331,15 +325,24 @@
     NSString *alertTitle = [[NSBundle mainBundle] localizedStringForKey:@"Connect_SDK_Pair_Title" value:title table:@"ConnectSDK"];
     NSString *alertMessage = [[NSBundle mainBundle] localizedStringForKey:@"Connect_SDK_Pair_Request" value:message table:@"ConnectSDK"];
     NSString *ok = [[NSBundle mainBundle] localizedStringForKey:@"Connect_SDK_Pair_OK" value:@"OK" table:@"ConnectSDK"];
-    if(!_pinAlertView){
-        _pinAlertView = [[UIAlertView alloc] initWithTitle:alertTitle message:alertMessage delegate:self cancelButtonTitle:nil otherButtonTitles:ok, nil];
+    if(_pinAlertView.presentingViewController){
+        return;
     }
-    dispatch_on_main(^{ [_pinAlertView show]; });
+    _pinAlertView = [PairingAlertPresenter confirmationAlertWithTitle:alertTitle message:alertMessage cancelTitle:nil okTitle:ok onCancel:nil onOK:nil];
+    [PairingAlertPresenter presentAlert:_pinAlertView];
+}
+
+-(void)dismissPairingAlertAnimated:(BOOL)animated{
+    UIAlertController *alert = _pairingAlert;
+    if (alert.presentingViewController){
+        dispatch_on_main(^{ [alert dismissViewControllerAnimated:animated completion:nil]; });
+    }
 }
 
 -(void)dismissPinAlertView{
-    if (_pinAlertView && _pinAlertView.isVisible){
-        [_pinAlertView dismissWithClickedButtonIndex:0 animated:NO];
+    UIAlertController *alert = _pinAlertView;
+    if (alert.presentingViewController){
+        dispatch_on_main(^{ [alert dismissViewControllerAnimated:NO completion:nil]; });
     }
 }
 
@@ -352,8 +355,7 @@
 
 - (void) socket:(WebOSTVServiceSocketClient *)socket registrationFailed:(NSError *)error
 {
-    if (_pairingAlert && _pairingAlert.isVisible)
-        dispatch_on_main(^{ [_pairingAlert dismissWithClickedButtonIndex:0 animated:NO]; });
+    [self dismissPairingAlertAnimated:NO];
 
     if (self.delegate && [self.delegate respondsToSelector:@selector(deviceService:pairingFailedWithError:)])
         dispatch_on_main(^{ [self.delegate deviceService:self pairingFailedWithError:error]; });
@@ -365,8 +367,7 @@
 {
     [_pairingTimer invalidate];
 
-    if (_pairingAlert && _pairingAlert.visible)
-        dispatch_on_main(^{ [_pairingAlert dismissWithClickedButtonIndex:1 animated:YES]; });
+    [self dismissPairingAlertAnimated:YES];
 
     if ([self.delegate respondsToSelector:@selector(deviceServicePairingSuccess:)])
         dispatch_on_main(^{ [self.delegate deviceServicePairingSuccess:self]; });
@@ -377,8 +378,11 @@
 
 - (void) socket:(WebOSTVServiceSocketClient *)socket didFailWithError:(NSError *)error
 {
-    if (_pairingAlert && _pairingAlert.visible)
-        dispatch_on_main(^{ [_pairingAlert dismissWithClickedButtonIndex:0 animated:YES]; });
+    if (_pairingAlert.presentingViewController)
+    {
+        [self dismissPairingAlertAnimated:YES];
+        [self disconnect];
+    }
 
     if ([self.delegate respondsToSelector:@selector(deviceService:didFailConnectWithError:)])
         dispatch_on_main(^{ [self.delegate deviceService:self didFailConnectWithError:error]; });
