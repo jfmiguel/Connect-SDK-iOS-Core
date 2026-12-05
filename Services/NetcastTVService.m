@@ -355,9 +355,17 @@ NSString *lgeUDAPRequestURI[8] = {
 
     __weak typeof(self) weakSelf = self;
     _pairingAlert = [PairingAlertPresenter pinAlertWithTitle:title message:message cancelTitle:cancel okTitle:ok
-        onCancel:^{ [weakSelf dismissPairingWithSuccess:nil failure:nil]; }
+        onCancel:^{ [weakSelf cancelPairing]; }
         onPin:^(NSString *pairingCode) { [weakSelf pairWithData:pairingCode]; }];
     [PairingAlertPresenter presentAlert:_pairingAlert];
+}
+
+- (void) cancelPairing
+{
+    [self dismissPairingWithSuccess:nil failure:nil];
+
+    if (self.delegate && [self.delegate respondsToSelector:@selector(deviceService:disconnectedWithError:)])
+        dispatch_on_main(^{ [self.delegate deviceService:self disconnectedWithError:nil]; });
 }
 
 - (void) dismissPairingWithSuccess:(SuccessBlock)success failure:(FailureBlock)failure

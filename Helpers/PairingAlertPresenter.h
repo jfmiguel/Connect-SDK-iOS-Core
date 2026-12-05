@@ -24,6 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (UIAlertController *) pinAlertWithTitle:(NSString *)title message:(NSString *)message cancelTitle:(NSString *)cancelTitle okTitle:(NSString *)okTitle onCancel:(void (^_Nullable)(void))onCancel onPin:(void (^)(NSString *pin))onPin;
 + (UIAlertController *) confirmationAlertWithTitle:(NSString *)title message:(NSString *)message cancelTitle:(nullable NSString *)cancelTitle okTitle:(NSString *)okTitle onCancel:(void (^_Nullable)(void))onCancel onOK:(void (^_Nullable)(void))onOK;
 + (void) presentAlert:(UIAlertController *)alert;
++ (void) dismissAlert:(nullable UIAlertController *)alert animated:(BOOL)animated;
 
 @end
 
