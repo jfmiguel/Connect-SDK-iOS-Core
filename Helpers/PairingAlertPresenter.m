@@ -16,6 +16,9 @@
 //
 
 #import "PairingAlertPresenter.h"
+#import <objc/runtime.h>
+
+static const void *kPairingAlertDismissedKey = &kPairingAlertDismissedKey;
 
 @implementation PairingAlertPresenter
 
@@ -57,9 +60,27 @@
 + (void) presentAlert:(UIAlertController *)alert
 {
     dispatch_async(dispatch_get_main_queue(), ^{
+        if ([self isDismissed:alert])
+            return;
         UIViewController *presenter = [self topmostViewController];
         [presenter presentViewController:alert animated:YES completion:nil];
     });
+}
+
++ (void) dismissAlert:(UIAlertController *)alert animated:(BOOL)animated
+{
+    if (!alert)
+        return;
+    objc_setAssociatedObject(alert, kPairingAlertDismissedKey, @YES, OBJC_ASSOCIATION_RETAIN);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (alert.presentingViewController)
+            [alert dismissViewControllerAnimated:animated completion:nil];
+    });
+}
+
++ (BOOL) isDismissed:(UIAlertController *)alert
+{
+    return [objc_getAssociatedObject(alert, kPairingAlertDismissedKey) boolValue];
 }
 
 #pragma mark - Presenter lookup
